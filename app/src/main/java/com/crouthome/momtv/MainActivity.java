@@ -36,6 +36,20 @@ public class MainActivity extends Activity {
 
     private final Runnable retry = this::startPlayback;
 
+    // Reporting to Home Assistant (see Heartbeat). Does nothing if no webhook was built in.
+    private static final long HEARTBEAT_INTERVAL_MS = 30000;
+    private Heartbeat heartbeat;
+    private boolean retrying;
+    private String lastError = "";
+    private long lastTickPosition = -1;
+    private final Runnable heartbeatTick = new Runnable() {
+        @Override
+        public void run() {
+            report(true, true);
+            handler.postDelayed(this, HEARTBEAT_INTERVAL_MS);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -48,16 +62,67 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        heartbeat = new Heartbeat(BuildConfig.HEARTBEAT_URL, BuildConfig.VERSION_NAME,
+                getString(R.string.stream_url));
         startPlayback();
         registerNetworkCallback();
+        handler.post(heartbeatTick);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
         handler.removeCallbacks(retry);
+        handler.removeCallbacks(heartbeatTick);
         unregisterNetworkCallback();
         releasePlayer();
+        if (heartbeat != null) {
+            heartbeat.send(true, "stopped", false, false, lastError, 0);
+            heartbeat.shutdown();
+            heartbeat = null;
+        }
+    }
+
+    /**
+     * Tell Home Assistant what is happening. "playing" means the player says it is playing
+     * AND, on the periodic report, the position moved since the last one (so a frozen
+     * picture is not reported as playing).
+     */
+    private void report(boolean force, boolean periodic) {
+        if (heartbeat == null) {
+            return;
+        }
+        String state = "idle";
+        boolean playing = false;
+        long pos = 0;
+        if (player != null) {
+            pos = player.getCurrentPosition();
+            switch (player.getPlaybackState()) {
+                case Player.STATE_BUFFERING:
+                    state = "buffering";
+                    break;
+                case Player.STATE_READY:
+                    state = player.isPlaying() ? "playing" : "paused";
+                    break;
+                case Player.STATE_ENDED:
+                    state = "ended";
+                    break;
+                default:
+                    state = "idle";
+            }
+            playing = player.isPlaying();
+            if (periodic) {
+                if (playing && pos == lastTickPosition) {
+                    playing = false;
+                    state = "stalled";
+                }
+                lastTickPosition = pos;
+            }
+            if (retrying && !playing) {
+                state = "retrying";
+            }
+        }
+        heartbeat.send(force, state, playing, true, lastError, pos);
     }
 
     @Override
@@ -94,6 +159,7 @@ public class MainActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
+                lastError = error.getErrorCodeName();
                 scheduleRetry();
             }
 
@@ -102,6 +168,16 @@ public class MainActivity extends Activity {
                 if (state == Player.STATE_ENDED) {
                     scheduleRetry();
                 }
+                report(false, false);
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (isPlaying) {
+                    retrying = false;
+                    lastError = "";
+                }
+                report(false, false);
             }
 
             @Override
@@ -118,6 +194,8 @@ public class MainActivity extends Activity {
     }
 
     private void scheduleRetry() {
+        retrying = true;
+        report(false, false);
         handler.removeCallbacks(retry);
         handler.postDelayed(retry, RETRY_DELAY_MS);
     }

@@ -6,3 +6,4 @@ local.properties
 tools/*_preview.png
 keystore.properties
 *.jks
+heartbeat.properties

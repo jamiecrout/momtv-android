@@ -43,3 +43,17 @@ The signing key is **not** in this repo (it is public). A build needs two local 
 Keep a backup of both. Every build must be signed with the same key, or a newer build will not install
 over the installed one (it would have to be uninstalled first). Without the files the build still works
 but produces an unsigned APK that Android will not install.
+
+## Status reporting (v1.2)
+
+The app can report what it is doing (playing / buffering / retrying, whether it is in the
+foreground, and the current programme from the ErsatzTV guide) to a Home Assistant webhook
+about every 30 seconds and on every change.
+
+The webhook address is private and is not in this repository. To enable reporting, create
+`heartbeat.properties` next to `keystore.properties` containing:
+
+    heartbeat_url=http://<home-assistant-host>:8123/api/webhook/<secret-id>
+
+Without that file the app builds and works normally with reporting turned off. An APK built
+with the file contains the address, so do not publish it.

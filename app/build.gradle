@@ -2,6 +2,16 @@ plugins {
     id 'com.android.application'
 }
 
+// The Home Assistant webhook address is private: it lives in heartbeat.properties
+// (key: heartbeat_url), which is NOT in the repo. Without it the app builds with
+// status reporting switched off.
+def heartbeatProps = new Properties()
+def heartbeatFile = rootProject.file('heartbeat.properties')
+if (heartbeatFile.exists()) {
+    heartbeatFile.withInputStream { heartbeatProps.load(it) }
+}
+def heartbeatUrl = heartbeatProps.getProperty('heartbeat_url', '')
+
 android {
     namespace 'com.crouthome.momtv'
     compileSdk 36
@@ -10,8 +20,13 @@ android {
         applicationId 'com.crouthome.momtv'
         minSdk 23
         targetSdk 34
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
+        buildConfigField 'String', 'HEARTBEAT_URL', "\"${heartbeatUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     // Signing details live in keystore.properties + keystore/momtv.jks, which are NOT in the repo.
